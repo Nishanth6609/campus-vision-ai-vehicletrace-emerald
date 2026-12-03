@@ -61,3 +61,10 @@ input,select{border-color:#68405d;background:#170e1b;color:#fff0f8;color-scheme:
 @keyframes pink-breathe{0%,100%{filter:brightness(1);box-shadow:0 0 0 4px #ff8bc91b,0 0 13px #ff8bc91c}50%{filter:brightness(1.16);box-shadow:0 0 0 7px #ff8bc920,0 0 24px #ff8bc950}}
 @keyframes status-glow{0%,100%{box-shadow:0 0 0 4px #ff9bd420,0 0 12px #ff7dc866}50%{box-shadow:0 0 0 6px #ff9bd42c,0 0 22px #ff7dc899}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
+
+/* Refined type pairing: editorial headings with crisp, device-native UI text. */
+body{font-family:"Aptos","Segoe UI Variable","Inter",ui-sans-serif,system-ui,-apple-system,sans-serif;letter-spacing:.005em;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.hero h1,.panel h2,.result-heading h3{font-family:"Iowan Old Style","Palatino Linotype","Book Antiqua",Georgia,serif;font-weight:700;letter-spacing:-.045em}
+.hero h1{line-height:1.02}.hero h1 em{font-weight:700}
+.panel h2{letter-spacing:-.035em}.panel-kicker,.eyebrow,.event-tag,.problem-tag,.pill{letter-spacing:.11em}
+.hero-copy,.panel-copy,.hero-note p,.method-card>p,.disclosure{letter-spacing:.012em}
