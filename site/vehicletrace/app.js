@@ -359,7 +359,7 @@ function renderTrackCards(container, tracks, emptyMessage = 'No vehicle tracks w
 
 async function blobFromCanvas(canvas) {
   return new Promise((resolve, reject) => {
-    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not capture a camera frame.')), 'image/jpeg', 0.76);
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not capture a camera frame.')), 'image/jpeg', 0.84);
   });
 }
 
@@ -446,7 +446,7 @@ async function processLiveFrame(run) {
       next(300);
       return;
     }
-    const scale = Math.min(1, 640 / liveVideo.videoWidth);
+    const scale = Math.min(1, 960 / liveVideo.videoWidth);
     const width = Math.max(1, Math.round(liveVideo.videoWidth * scale));
     const height = Math.max(1, Math.round(liveVideo.videoHeight * scale));
     const canvas = document.createElement('canvas');
