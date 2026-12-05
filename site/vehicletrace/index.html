@@ -76,15 +76,16 @@
 
     <section class="panel search-panel" aria-labelledby="searchTitle">
       <div class="panel-head"><div><p class="panel-kicker">SIGHTING INDEX · SQLITE</p><h2 id="searchTitle">Search vehicles</h2></div><span class="pill">EVIDENCE INCLUDED</span></div>
-      <p class="panel-copy">Analyze a clip first to save its sightings. Then filter by vehicle type, approximate colour, camera, or clip time. Results include each track ID, timestamps, evidence crop, and frames seen.</p>
+      <p class="panel-copy">Describe a vehicle in ordinary English, or use the filters below. Automatic AI uses local Ollama first, then Gemini online; a built-in parser is available as a fallback.</p>
       <form id="searchForm" class="search-form">
+        <label class="natural-search-field">Describe the vehicle in human English<input id="naturalSearch" type="text" maxlength="500" placeholder="e.g. Find a dark blue SUV near the north gate" /></label>
         <label>Vehicle type<select id="searchType"><option value="">Any type</option><option value="car">Car</option><option value="motorcycle">Motorcycle</option><option value="bus">Bus</option><option value="truck">Truck</option></select></label>
         <label>Approx. colour<select id="searchColour"><option value="">Any colour</option><option>white</option><option>silver / gray</option><option>black</option><option>red</option><option>orange</option><option>yellow</option><option>green</option><option>blue</option><option>purple</option><option>unknown</option></select></label>
         <label>Camera or zone<input id="searchCamera" type="text" placeholder="e.g. North Gate" /></label>
         <label>After (seconds in clip)<input id="searchAfter" type="number" min="0" step="1" placeholder="e.g. 20" /></label>
         <button class="button button-dark" type="submit">Search sightings</button>
       </form>
-      <div id="searchStatus" class="status-line" role="status">Search results are stored by the API on the computer or service that runs it.</div>
+      <div id="searchStatus" class="status-line" role="status">Search results come from saved sightings. AI mode: automatic (Ollama offline → Gemini online).</div>
       <div id="searchResults" class="track-grid search-results"></div>
     </section>
 
