@@ -624,22 +624,34 @@ document.querySelector('#searchForm').addEventListener('submit', async event => 
   try {
     const base = getApiBase();
     if (!await checkApi()) throw new Error('Connect a reachable VehicleTrace API above before searching.');
-    const params = new URLSearchParams();
-    const filters = [
-      ['vehicle_type', document.querySelector('#searchType').value],
-      ['colour', document.querySelector('#searchColour').value],
-      ['camera_id', document.querySelector('#searchCamera').value.trim()],
-      ['after_seconds', document.querySelector('#searchAfter').value]
-    ];
-    filters.forEach(([key, value]) => { if (value) params.set(key, value); });
-    setStatus(searchStatus, 'Searching saved vehicle sightings…', 'loading');
-    const response = await apiFetch(`${base}/api/tracks?${params.toString()}`);
+    const naturalQuery = document.querySelector('#naturalSearch').value.trim();
+    setStatus(searchStatus, naturalQuery ? 'Understanding your vehicle description…' : 'Searching saved vehicle sightings…', 'loading');
+    let response;
+    if (naturalQuery) {
+      response = await apiFetch(`${base}/api/search/natural`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: naturalQuery })
+      });
+    } else {
+      const params = new URLSearchParams();
+      const filters = [
+        ['vehicle_type', document.querySelector('#searchType').value],
+        ['colour', document.querySelector('#searchColour').value],
+        ['camera_id', document.querySelector('#searchCamera').value.trim()],
+        ['after_seconds', document.querySelector('#searchAfter').value]
+      ];
+      filters.forEach(([key, value]) => { if (value) params.set(key, value); });
+      response = await apiFetch(`${base}/api/tracks?${params.toString()}`);
+    }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.detail || `Search returned ${response.status}.`);
-    renderTrackCards(document.querySelector('#searchResults'), data.tracks, 'No sightings match these filters. Try clearing filters, or analyze a clip first to save vehicle sightings.');
+    renderTrackCards(document.querySelector('#searchResults'), data.tracks, 'No sightings match this description. Analyze a clip or start live tracking first, then try a simpler description.');
+    const provider = data.provider ? ` · interpreted by ${data.provider === 'rules' ? 'built-in fallback' : data.provider}` : '';
+    const applied = data.filters && Object.keys(data.filters).length ? ` · filters: ${Object.entries(data.filters).map(([k,v]) => `${k}: ${v}`).join(', ')}` : '';
     const resultMessage = data.count
-      ? `${data.count} matching sighting${data.count === 1 ? '' : 's'} found. Track IDs, times, camera labels, and crops are from the analyzed clips or live sessions.`
-      : 'No saved sightings match yet. Analyze a clip or start live tracking first, then search again.';
+      ? `${data.count} matching sighting${data.count === 1 ? '' : 's'} found${provider}${applied}. Review the timestamps, cameras and evidence crops.`
+      : `No saved sightings match yet${provider}${applied}. Try a simpler description or analyze a clip first.`;
     setStatus(searchStatus, resultMessage, data.count ? 'success' : '');
   } catch (error) {
     setStatus(searchStatus, `Could not search sightings: ${error.message}. Check the API address and start the service.`, 'warning');
