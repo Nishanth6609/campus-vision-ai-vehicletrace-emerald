@@ -52,50 +52,27 @@ function normalizeBase(value) {
   return parsed.toString().replace(/\/+$/, '');
 }
 
+const FIXED_API_BASE = normalizeBase(window.VEHICLETRACE_CONFIG?.apiUrl || 'https://campus-vision-vehicletrace-emerald-api.onrender.com');
+
 function rememberConnection() {
-  try {
-    const base = normalizeBase(apiUrlInput.value);
-    writeStore('vehicleTraceApiUrl', base);
-    const key = apiKeyInput.value.trim();
-    if (key) savedKeys[base] = key; else delete savedKeys[base];
-    writeStore('vehicleTraceApiKeys', JSON.stringify(savedKeys));
-  } catch { /* invalid address: checkApi reports it */ }
+  const key = apiKeyInput.value.trim();
+  if (key) savedKeys[FIXED_API_BASE] = key; else delete savedKeys[FIXED_API_BASE];
+  writeStore('vehicleTraceApiKeys', JSON.stringify(savedKeys));
 }
 
 function restoreKey() {
   try { apiKeyInput.value = savedKeys[normalizeBase(apiUrlInput.value)] || ''; } catch { apiKeyInput.value = ''; }
 }
 
-// A device setup link looks like: page#api=https://...&key=...
-function applySetupLink() {
-  if (!location.hash.includes('api=')) return false;
-  const params = new URLSearchParams(location.hash.slice(1));
-  history.replaceState(null, '', location.pathname + location.search);
-  let base;
-  try { base = normalizeBase(params.get('api')); } catch { return false; }
-  const trusted = [readStore('vehicleTraceApiUrl'), window.VEHICLETRACE_CONFIG?.apiUrl]
-    .filter(Boolean).map(value => value.replace(/\/+$/, ''));
-  if (!trusted.includes(base) && !window.confirm(`Connect this device to ${base}?\nCamera frames and videos you analyze will be sent there. Continue only if you trust this link.`)) return false;
-  apiUrlInput.value = base;
-  apiKeyInput.value = params.get('key') || savedKeys[base] || '';
-  rememberConnection();
-  return true;
-}
-
-apiUrlInput.value = window.VEHICLETRACE_CONFIG?.apiUrl || readStore('vehicleTraceApiUrl') || '';
-// An old saved localhost address must not override the hosted API on a public site.
-try {
-  if (window.VEHICLETRACE_CONFIG?.apiUrl && !LOCAL_HOSTS.includes(location.hostname)
-      && LOCAL_HOSTS.includes(new URL(apiUrlInput.value).hostname)) apiUrlInput.value = window.VEHICLETRACE_CONFIG.apiUrl;
-} catch { /* checkApi reports an invalid address */ }
-restoreKey();
-applySetupLink();
+// The hosted API is deliberately fixed: old browser storage or shared setup links
+// must never redirect camera traffic to localhost or a stale Render service.
+apiUrlInput.value = FIXED_API_BASE;
+apiUrlInput.readOnly = true;
+apiUrlInput.setAttribute('aria-readonly', 'true');
+apiKeyInput.value = savedKeys[FIXED_API_BASE] || '';
 
 function getApiBase() {
-  const value = apiUrlInput.value.trim();
-  const parsed = new URL(value);
-  if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Use an HTTP or HTTPS API address.');
-  return parsed.toString().replace(/\/+$/, '');
+  return FIXED_API_BASE;
 }
 
 function setApiStatus(online, headline, detail) {
@@ -665,10 +642,7 @@ async function connectionChanged(message) {
   await checkApi();
 }
 
-apiUrlInput.addEventListener('change', () => {
-  restoreKey();
-  void connectionChanged('API address changed. Start live tracking again to use the new address.');
-});
+// API address is fixed in config.js; only the optional API key can change.
 
 apiKeyInput.addEventListener('change', () => {
   rememberConnection();
@@ -679,10 +653,10 @@ apiKeyInput.addEventListener('change', () => {
 document.querySelector('#copyLinkBtn').addEventListener('click', async () => {
   let link;
   try {
-    const params = new URLSearchParams({ api: getApiBase() });
+    const params = new URLSearchParams();
     const key = apiKeyInput.value.trim();
     if (key) params.set('key', key);
-    link = `${location.origin}${location.pathname}#${params}`;
+    link = `${location.origin}${location.pathname}${key ? '#' + params : ''}`;
   } catch (error) {
     setApiStatus(false, 'Invalid API address', error.message);
     return;
@@ -701,9 +675,7 @@ document.querySelector('#forgetKeyBtn').addEventListener('click', () => {
   void connectionChanged('API key removed from this device.');
 });
 
-window.addEventListener('hashchange', () => {
-  if (applySetupLink()) void connectionChanged('Device link applied. Start live tracking again.');
-});
+// API endpoint cannot be overridden by URL fragments or stale local storage.
 
 checkApi();
 window.addEventListener('online', () => { void checkApi(); });
