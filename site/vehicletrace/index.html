@@ -24,8 +24,8 @@
     </section>
 
     <section class="connection-row" aria-live="polite">
-      <div><span id="apiLed" class="led"></span><div><b id="apiState">Inference API not connected</b><small id="apiHint">For this device, enter the public HTTPS address of the hosted Python API.</small></div></div>
-      <label class="api-url">Cloud API address<input id="apiUrl" type="url" value="" placeholder="https://your-api.example.com" autocomplete="url"><small class="api-help">Enter the public HTTPS address of the deployed VehicleTrace API. This page does not connect to a server on your device.</small></label>
+      <div><span id="apiLed" class="led"></span><div><b id="apiState">Inference API not connected</b><small id="apiHint">Using the fixed Campus Vision cloud API address.</small></div></div>
+      <label class="api-url">Cloud API address<input id="apiUrl" type="url" value="https://campus-vision-vehicletrace-emerald-api.onrender.com" autocomplete="url" readonly aria-readonly="true"><small class="api-help">This address is fixed for every device. It cannot be changed by browser storage or setup links.</small></label>
       <label class="api-url">API key <span class="optional">only if configured on the API</span><input id="apiKey" type="password" placeholder="Paste the API_ACCESS_TOKEN" autocomplete="current-password"><small class="api-help">Saved on this device after it connects. Do not save it on a shared computer.</small></label>
       <button id="checkApiBtn" class="button button-dark" type="button">Check API</button>
       <button id="copyLinkBtn" class="button button-light" type="button">Copy device link</button>
@@ -98,7 +98,7 @@
 
     <footer class="disclosure"><b>PoC limits:</b> colour is approximate; detection can miss or misclassify vehicles. License plates are not read. IDs reset between clips and live sessions. Cross-camera re-identification and natural-language search are future work. The Netlify site serves this interface; Python inference runs separately on the API host.</footer>
   </main>
-  <script src="config.js?v=20261202-video-upgrade" defer></script>
-  <script src="app.js?v=20261202-video-upgrade" defer></script>
+  <script src="config.js?v=20261205-fixed-api" defer></script>
+  <script src="app.js?v=20261205-fixed-api" defer></script>
 </body>
 </html>
