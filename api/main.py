@@ -144,46 +144,61 @@ def display_time(seconds: float, clip_start: datetime | None) -> str:
 
 
 def estimate_colour(crop: Any) -> str:
-    """Estimate paint colour robustly using central pixels, HSV chroma and LAB lightness."""
-    if crop is None or crop.size == 0:
+    """Estimate dominant vehicle paint from a body-focused ROI, suppressing glass, tyres and glare."""
+    if crop is None or getattr(crop, "size", 0) == 0:
         return "unknown"
     height, width = crop.shape[:2]
-    # Ignore windows, wheels and much of the background; use a broad central body region.
-    region = crop[int(height * 0.20):max(int(height * 0.80), 1),
-                  int(width * 0.12):max(int(width * 0.88), 1)]
+    if height < 6 or width < 6:
+        return "unknown"
+
+    # The upper and lower edges of a detector box often contain glass, road and tyres.
+    # A central, slightly lower body sample is more representative of paint.
+    x1, x2 = int(width * 0.14), max(int(width * 0.86), 1)
+    y1, y2 = int(height * 0.22), max(int(height * 0.78), 1)
+    region = crop[y1:y2, x1:x2]
     if region.size == 0:
         region = crop
-    if region.shape[0] < 3 or region.shape[1] < 3:
-        return "unknown"
+
     hsv = cv2.cvtColor(region, cv2.COLOR_BGR2HSV)
     lab = cv2.cvtColor(region, cv2.COLOR_BGR2LAB)
-    h, s, v = cv2.split(hsv)
+    h, saturation, value = cv2.split(hsv)
     lightness = lab[:, :, 0].astype(np.float32)
-    # Exclude near-black shadows, clipped highlights and weakly illuminated pixels.
-    valid = (v > 24) & (v < 253)
-    if int(valid.sum()) < max(12, int(valid.size * 0.04)):
-        valid = np.ones(v.shape, dtype=bool)
+
+    # Remove deep shadows and clipped highlights before estimating paint colour.
+    valid = (value >= 28) & (value <= 250)
+    if int(valid.sum()) < max(16, int(valid.size * 0.06)):
+        valid = np.ones(value.shape, dtype=bool)
+    if int(valid.sum()) < 9:
+        return "unknown"
+
     median_l = float(np.median(lightness[valid]))
-    median_s = float(np.median(s[valid]))
-    chromatic = valid & (s >= 48) & (v >= 42) & (v <= 248)
+    median_s = float(np.median(saturation[valid]))
+    chromatic = valid & (saturation >= 42) & (value >= 38) & (value <= 248)
     chroma_ratio = float(chromatic.sum()) / max(1, int(valid.sum()))
-    if chroma_ratio < 0.10 or median_s < 38:
-        if median_l < 62:
+
+    # Neutral paint classification uses LAB lightness, less sensitive than HSV value
+    # to small changes in exposure and camera white balance.
+    if chroma_ratio < 0.13 or median_s < 34:
+        if median_l < 58:
             return "black"
-        if median_l > 208:
+        if median_l > 210:
             return "white"
         return "silver / gray"
-    # Circular hue histogram avoids the red hue wrap-around problem.
+
+    # Saturation-weighted circular hue histogram gives vivid paint more influence
+    # and smooths the 0/179 red boundary without splitting red into two peaks.
     hue_values = h[chromatic].astype(np.int32)
-    hist = np.bincount(hue_values, minlength=180)
-    peak = int(np.argmax(np.convolve(np.r_[hist[-3:], hist, hist[:3]], np.ones(7), mode="same")[3:-3]))
-    if peak < 8 or peak >= 170:
+    hue_weights = saturation[chromatic].astype(np.float32)
+    histogram = np.bincount(hue_values, weights=hue_weights, minlength=180)
+    smoothed = sum(np.roll(histogram, shift) for shift in range(-4, 5))
+    peak = int(np.argmax(smoothed))
+    if peak < 8 or peak >= 172:
         return "red"
     if peak < 20:
         return "orange"
     if peak < 34:
         return "yellow"
-    if peak < 85:
+    if peak < 86:
         return "green"
     if peak < 132:
         return "blue"
@@ -191,18 +206,25 @@ def estimate_colour(crop: Any) -> str:
 
 
 def update_track_colour(record: dict[str, Any], crop: Any) -> str:
-    """Aggregate several observations so one shadow or reflection cannot dominate."""
+    """Use temporal consensus with hysteresis to prevent frame-to-frame colour flicker."""
     observed = estimate_colour(crop)
-    if observed != "unknown":
-        votes = record.setdefault("colour_votes", [])
-        votes.append(observed)
-        # Keep a bounded recent history and require repeated evidence.
-        del votes[:-45]
-        from collections import Counter
-        counts = Counter(votes)
-        winner, count = counts.most_common(1)[0]
-        record["colour"] = winner if count >= 2 else observed
-    return record.get("colour", "unknown")
+    if observed == "unknown":
+        return record.get("colour", "unknown")
+    votes = record.setdefault("colour_votes", [])
+    votes.append(observed)
+    del votes[:-45]
+
+    from collections import Counter
+    counts = Counter(votes)
+    ranked = counts.most_common()
+    winner, count = ranked[0]
+    runner_up = ranked[1][1] if len(ranked) > 1 else 0
+    # Require at least three matching observations and a lead over the next colour.
+    if count >= 3 and count >= max(3, int(len(votes) * 0.30)) and count > runner_up:
+        record["colour"] = winner
+    elif record.get("colour", "unknown") == "unknown" and len(votes) < 3:
+        record["colour"] = observed
+    return record.get("colour", observed)
 
 def encode_crop(crop: Any) -> bytes | None:
     if crop is None or crop.size == 0:
@@ -722,7 +744,7 @@ def _rule_based_vehicle_query(text: str) -> dict[str, Any]:
 
 def _ask_vehicle_ai(prompt: str) -> tuple[dict[str, Any], str]:
     """Automatic routing: local Ollama first, then Gemini, without exposing credentials."""
-    ollama_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+    ollama_url = os.getenv("OLLAMA_BASE_URL", os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")).rstrip("/")
     ollama_model = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
     try:
         payload = json.dumps({
@@ -746,12 +768,15 @@ def _ask_vehicle_ai(prompt: str) -> tuple[dict[str, Any], str]:
     if api_key:
         try:
             model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
             payload = json.dumps({
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}
             }).encode()
-            request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
+            request = urllib.request.Request(
+                url, data=payload,
+                headers={"Content-Type": "application/json", "x-goog-api-key": api_key}
+            )
             with urllib.request.urlopen(request, timeout=12) as response:
                 body = json.loads(response.read().decode())
             content = body["candidates"][0]["content"]["parts"][0]["text"]
@@ -786,7 +811,7 @@ def ai_status() -> dict[str, Any]:
     """Report provider availability without revealing API keys."""
     local_ready = False
     try:
-        request = urllib.request.Request(os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/") + "/api/tags")
+        request = urllib.request.Request(os.getenv("OLLAMA_BASE_URL", os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")).rstrip("/") + "/api/tags")
         with urllib.request.urlopen(request, timeout=1.5):
             local_ready = True
     except Exception:
