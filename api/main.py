@@ -258,6 +258,10 @@ def analyze_live_frame(session_id: str, frame: UploadFile = File(...)) -> dict[s
                 persist=True,
                 tracker="bytetrack.yaml",
                 classes=sorted(VEHICLE_CLASSES),
+                conf=0.15,
+                iou=0.5,
+                imgsz=960,
+                max_det=100,
                 verbose=False,
             )[0]
             boxes = result.boxes
@@ -374,7 +378,7 @@ def analyze_video(
     file: UploadFile = File(...),
     camera_id: str = Form("CAM-01"),
     clip_start_time: str | None = Form(None),
-    confidence_threshold: float = Form(0.25),
+    confidence_threshold: float = Form(0.15),
 ) -> dict[str, Any]:
     """Detect COCO vehicle classes and track them within one uploaded clip."""
     suffix = Path(file.filename or "").suffix.lower()
@@ -448,6 +452,9 @@ def analyze_video(
                     tracker="bytetrack.yaml",
                     classes=sorted(VEHICLE_CLASSES),
                     conf=confidence_threshold,
+                    iou=0.5,
+                    imgsz=960,
+                    max_det=100,
                     verbose=False,
                 )[0]
             boxes = result.boxes
