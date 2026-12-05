@@ -704,10 +704,10 @@ def _rule_based_vehicle_query(text: str) -> dict[str, Any]:
         "bus": ("bus", "coach"),
         "truck": ("truck", "lorry", "pickup"),
     }.items():
-        if any(re.search(r"\\b" + re.escape(word) + r"\\b", q) for word in words):
+        if any(re.search(r"\b" + re.escape(word) + r"\b", q) for word in words):
             result["vehicle_type"] = kind
             break
-    camera = re.search(r"(?:camera|cam)\\s*[-#]?\\s*([a-z0-9_-]+)", q)
+    camera = re.search(r"(?:camera|cam)\s*[-#]?\s*([a-z0-9_-]+)", q)
     if camera:
         result["camera_id"] = camera.group(1)
     for gate in ("north gate", "south gate", "main entrance", "parking area", "parking", "library", "hostel"):
@@ -762,7 +762,7 @@ def _ask_vehicle_ai(prompt: str) -> tuple[dict[str, Any], str]:
 
 def _extract_filter_json(content: str) -> dict[str, Any] | None:
     try:
-        match = re.search(r"\\{.*\\}", content, re.S)
+        match = re.search(r"\{.*\}", content, re.S)
         data = json.loads(match.group(0) if match else content)
         allowed = {"vehicle_type", "colour", "camera_id"}
         return {key: str(value).strip() for key, value in data.items()
