@@ -36,7 +36,7 @@ only stored sightings; it does not invent camera observations. Unsupported time/
 details are deliberately not guessed.
 
 AI provider selection is automatic: the API tries the local Ollama endpoint first
-(`OLLAMA_BASE_URL`, default `http://127.0.0.1:11434`, model `qwen2.5:3b`), then uses
+(`OLLAMA_BASE_URL` or the legacy `OLLAMA_URL`, default `http://127.0.0.1:11434`, model `qwen2.5:3b`), then uses
 Gemini when `GEMINI_API_KEY` is configured and the internet is available, then falls back
 to a small built-in parser. On Render, Ollama is normally unavailable, so configure
 `GEMINI_API_KEY` in the Render service environment. Never commit API keys.
@@ -61,7 +61,9 @@ GitHub Pages workflow; Render auto-deploys if its existing service is connected 
 
 ### Colour estimate
 
-Vehicle colour now uses a central body crop, HSV chroma/hue analysis, LAB lightness
-for neutral paint categories, and a bounded multi-frame vote to reduce single-frame
-lighting/reflection noise. Colour remains an estimate and depends on crop quality,
+Vehicle colour now samples a body-focused central region, filters deep shadows and clipped highlights,
+uses saturation-weighted circular HSV hue voting for chromatic paint, and LAB lightness for
+neutral paint categories. A bounded 45-observation temporal consensus with hysteresis reduces
+single-frame lighting/reflection noise and colour flicker. Accuracy still depends on camera angle,
+vehicle size, detector-box quality, lighting and occlusion; it is an estimate, not paint verification. Colour remains an estimate and depends on crop quality,
 camera white balance, occlusion and vehicle size; it is not a guaranteed paint identity.
