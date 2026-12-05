@@ -70,8 +70,8 @@ def estimate_colour(crop: Any) -> str:
     weights = saturation[chromatic].astype(np.float32)
     family_weights = {
         "red": float(weights[(h < 9) | (h >= 172)].sum()),
-        "orange": float(weights[(h >= 9) & (h < 20)].sum()),
-        "yellow": float(weights[(h >= 20) & (h < 34)].sum()),
+        "orange": float(weights[(h >= 9) & (h < 25)].sum()),
+        "yellow": float(weights[(h >= 25) & (h < 34)].sum()),
         "green": float(weights[(h >= 34) & (h < 86)].sum()),
         "blue": float(weights[(h >= 86) & (h < 132)].sum()),
         "purple": float(weights[(h >= 132) & (h < 172)].sum()),
