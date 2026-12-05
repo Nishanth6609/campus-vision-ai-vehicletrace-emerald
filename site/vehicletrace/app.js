@@ -344,42 +344,63 @@ function drawDetections(data) {
   window.latestVehicleFrame = data;
   const frameWidth = Number(data.frame_width);
   const frameHeight = Number(data.frame_height);
-  const boxWidth = liveFrame.clientWidth;
-  const boxHeight = liveFrame.clientHeight;
+  const rect = liveFrame.getBoundingClientRect();
+  const boxWidth = rect.width;
+  const boxHeight = rect.height;
   if (!frameWidth || !frameHeight || !boxWidth || !boxHeight) return;
 
-  // Match object-fit:contain when a portrait camera is shown in a landscape panel.
+  // The camera preview uses object-fit:contain. Calculate the exact displayed
+  // video rectangle, then map source-frame pixels into the overlay's CSS pixels.
   const scale = Math.min(boxWidth / frameWidth, boxHeight / frameHeight);
   const offsetX = (boxWidth - frameWidth * scale) / 2;
   const offsetY = (boxHeight - frameHeight * scale) / 2;
-  const pixelRatio = Math.min(2, window.devicePixelRatio || 1);
-  const context = liveOverlay.getContext('2d');
+  const pixelRatio = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+
+  liveOverlay.style.width = `${boxWidth}px`;
+  liveOverlay.style.height = `${boxHeight}px`;
   liveOverlay.width = Math.round(boxWidth * pixelRatio);
   liveOverlay.height = Math.round(boxHeight * pixelRatio);
-  context.clearRect(0, 0, liveOverlay.width, liveOverlay.height);
-  context.setTransform(pixelRatio * scale, 0, 0, pixelRatio * scale, pixelRatio * offsetX, pixelRatio * offsetY);
-  context.lineWidth = 2.5 / scale;
-  context.font = `700 ${14 / scale}px system-ui`;
-  (data.detections || []).forEach(item => {
+
+  const context = liveOverlay.getContext('2d');
+  context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+  context.clearRect(0, 0, boxWidth, boxHeight);
+  context.save();
+  context.translate(offsetX, offsetY);
+  context.scale(scale, scale);
+  context.lineJoin = 'round';
+  context.lineCap = 'round';
+  context.font = '700 14px system-ui';
+
+  (Array.isArray(data.detections) ? data.detections : []).forEach(item => {
+    if (!Array.isArray(item.bbox) || item.bbox.length !== 4) return;
     const [rawX1, rawY1, rawX2, rawY2] = item.bbox.map(Number);
+    if (![rawX1, rawY1, rawX2, rawY2].every(Number.isFinite)) return;
     const x1 = Math.max(0, Math.min(frameWidth, rawX1));
     const y1 = Math.max(0, Math.min(frameHeight, rawY1));
     const x2 = Math.max(x1, Math.min(frameWidth, rawX2));
     const y2 = Math.max(y1, Math.min(frameHeight, rawY2));
-    if (x2 <= x1 || y2 <= y1) return;
-    const isSelected = item.track_id !== null && Number(item.track_id) === selectedLiveTrackId;
-    const label = `${item.vehicle_type}${item.track_id === null ? '' : ` #${item.track_id}`}${Number.isFinite(Number(item.confidence)) ? ` · ${Math.round(Number(item.confidence) * 100)}%` : ''}`;
+    if (x2 - x1 < 2 || y2 - y1 < 2) return;
+
+    const hasTrackId = item.track_id !== null && item.track_id !== undefined;
+    const isSelected = hasTrackId && Number(item.track_id) === selectedLiveTrackId;
+    const label = `${item.vehicle_type || 'Vehicle'}${hasTrackId ? ` #${item.track_id}` : ''}${Number.isFinite(Number(item.confidence)) ? ` · ${Math.round(Number(item.confidence) * 100)}%` : ''}`;
+    const lineWidth = isSelected ? 4 : 2.5;
     context.strokeStyle = isSelected ? '#ffd34e' : '#42f5a1';
     context.fillStyle = isSelected ? '#ffd34e' : '#42f5a1';
-    context.lineWidth = (isSelected ? 5 : 2.5) / scale;
+    context.lineWidth = lineWidth / scale;
     context.strokeRect(x1, y1, x2 - x1, y2 - y1);
-    const textWidth = context.measureText(label).width + 12 / scale;
-    const labelHeight = 23 / scale;
+
+    const padding = 6 / scale;
+    const labelHeight = 22 / scale;
+    const labelWidth = Math.min(frameWidth - x1, context.measureText(label).width + padding * 2);
     const labelTop = Math.max(0, y1 - labelHeight);
-    context.fillRect(x1, labelTop, textWidth, labelHeight);
+    context.fillRect(x1, labelTop, labelWidth, labelHeight);
     context.fillStyle = '#06130c';
-    context.fillText(label, x1 + 6 / scale, labelTop + 16 / scale);
+    context.font = `700 ${12 / scale}px system-ui`;
+    context.fillText(label, x1 + padding, labelTop + 15 / scale, Math.max(1, labelWidth - padding));
+    context.font = '700 14px system-ui';
   });
+  context.restore();
 }
 
 function apiError(response, data, fallback) {
