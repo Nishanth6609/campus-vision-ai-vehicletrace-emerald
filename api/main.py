@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import base64
 import hmac
+import json
 import os
+import re
+import urllib.error
+import urllib.request
 import sqlite3
 import threading
 import tempfile
@@ -140,40 +144,65 @@ def display_time(seconds: float, clip_start: datetime | None) -> str:
 
 
 def estimate_colour(crop: Any) -> str:
-    """Return a broad, approximate colour from the central part of a vehicle crop."""
+    """Estimate paint colour robustly using central pixels, HSV chroma and LAB lightness."""
     if crop is None or crop.size == 0:
         return "unknown"
     height, width = crop.shape[:2]
-    center = crop[int(height * 0.18):max(int(height * 0.82), 1), int(width * 0.18):max(int(width * 0.82), 1)]
-    if center.size == 0:
-        center = crop
-    hsv = cv2.cvtColor(center, cv2.COLOR_BGR2HSV)
-    saturation = hsv[:, :, 1]
-    value = hsv[:, :, 2]
-    usable = (value > 35) & (value < 248)
-    if not usable.any():
-        return "black" if float(value.mean()) < 90 else "white"
-    median_value = float(value[usable].mean())
-    saturated = usable & (saturation > 45)
-    if float(saturated.mean()) < 0.12:
-        if median_value < 70:
+    # Ignore windows, wheels and much of the background; use a broad central body region.
+    region = crop[int(height * 0.20):max(int(height * 0.80), 1),
+                  int(width * 0.12):max(int(width * 0.88), 1)]
+    if region.size == 0:
+        region = crop
+    if region.shape[0] < 3 or region.shape[1] < 3:
+        return "unknown"
+    hsv = cv2.cvtColor(region, cv2.COLOR_BGR2HSV)
+    lab = cv2.cvtColor(region, cv2.COLOR_BGR2LAB)
+    h, s, v = cv2.split(hsv)
+    lightness = lab[:, :, 0].astype(np.float32)
+    # Exclude near-black shadows, clipped highlights and weakly illuminated pixels.
+    valid = (v > 24) & (v < 253)
+    if int(valid.sum()) < max(12, int(valid.size * 0.04)):
+        valid = np.ones(v.shape, dtype=bool)
+    median_l = float(np.median(lightness[valid]))
+    median_s = float(np.median(s[valid]))
+    chromatic = valid & (s >= 48) & (v >= 42) & (v <= 248)
+    chroma_ratio = float(chromatic.sum()) / max(1, int(valid.sum()))
+    if chroma_ratio < 0.10 or median_s < 38:
+        if median_l < 62:
             return "black"
-        if median_value > 205:
+        if median_l > 208:
             return "white"
         return "silver / gray"
-    hue = int(np.median(hsv[:, :, 0][saturated]))
-    if hue < 8 or hue >= 170:
+    # Circular hue histogram avoids the red hue wrap-around problem.
+    hue_values = h[chromatic].astype(np.int32)
+    hist = np.bincount(hue_values, minlength=180)
+    peak = int(np.argmax(np.convolve(np.r_[hist[-3:], hist, hist[:3]], np.ones(7), mode="same")[3:-3]))
+    if peak < 8 or peak >= 170:
         return "red"
-    if hue < 20:
+    if peak < 20:
         return "orange"
-    if hue < 34:
+    if peak < 34:
         return "yellow"
-    if hue < 85:
+    if peak < 85:
         return "green"
-    if hue < 132:
+    if peak < 132:
         return "blue"
     return "purple"
 
+
+def update_track_colour(record: dict[str, Any], crop: Any) -> str:
+    """Aggregate several observations so one shadow or reflection cannot dominate."""
+    observed = estimate_colour(crop)
+    if observed != "unknown":
+        votes = record.setdefault("colour_votes", [])
+        votes.append(observed)
+        # Keep a bounded recent history and require repeated evidence.
+        del votes[:-45]
+        from collections import Counter
+        counts = Counter(votes)
+        winner, count = counts.most_common(1)[0]
+        record["colour"] = winner if count >= 2 else observed
+    return record.get("colour", "unknown")
 
 def encode_crop(crop: Any) -> bytes | None:
     if crop is None or crop.size == 0:
@@ -314,6 +343,7 @@ def analyze_live_frame(session_id: str, frame: UploadFile = File(...)) -> dict[s
                             {
                                 "vehicle_type": vehicle_type,
                                 "colour": "unknown",
+                                "colour_votes": [],
                                 "first_seconds": elapsed,
                                 "last_seconds": elapsed,
                                 "frames_seen": 0,
@@ -332,7 +362,7 @@ def analyze_live_frame(session_id: str, frame: UploadFile = File(...)) -> dict[s
                             if encoded_crop:
                                 record["best_area"] = area
                                 record["best_crop"] = encoded_crop
-                                record["colour"] = estimate_colour(crop)
+                                update_track_colour(record, crop)
                         current["colour"] = record["colour"]
                     detections.append(current)
 
@@ -515,7 +545,7 @@ def analyze_video(
                             if encoded_crop:
                                 record["best_area"] = area
                                 record["best_crop"] = encoded_crop
-                                record["colour"] = estimate_colour(vehicle_crop)
+                                update_track_colour(record, vehicle_crop)
                     id_text = f" #{int(track_id)}" if track_id is not None else ""
                     display = f"{label}{id_text} {float(confidence):.2f}"
                     cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
@@ -658,3 +688,147 @@ def search_tracks(
     with db_connect() as connection:
         rows = connection.execute(query, values).fetchall()
     return {"count": len(rows), "tracks": [serialize_track(row) for row in rows]}
+
+
+def _rule_based_vehicle_query(text: str) -> dict[str, Any]:
+    """Small safe fallback parser used when neither AI provider is reachable."""
+    q = text.lower()
+    result: dict[str, Any] = {}
+    for colour in ("silver / gray", "silver", "grey", "gray", "white", "black", "red", "orange", "yellow", "green", "blue", "purple"):
+        if colour in q:
+            result["colour"] = "silver / gray" if colour in ("silver", "grey", "gray", "silver / gray") else colour
+            break
+    for kind, words in {
+        "car": ("car", "sedan", "suv", "hatchback", "jeep"),
+        "motorcycle": ("motorcycle", "motorbike", "bike", "scooter"),
+        "bus": ("bus", "coach"),
+        "truck": ("truck", "lorry", "pickup"),
+    }.items():
+        if any(re.search(r"\\b" + re.escape(word) + r"\\b", q) for word in words):
+            result["vehicle_type"] = kind
+            break
+    camera = re.search(r"(?:camera|cam)\\s*[-#]?\\s*([a-z0-9_-]+)", q)
+    if camera:
+        result["camera_id"] = camera.group(1)
+    for gate in ("north gate", "south gate", "main entrance", "parking area", "parking", "library", "hostel"):
+        if gate in q:
+            result["camera_id"] = gate
+            break
+    return result
+
+
+def _ask_vehicle_ai(prompt: str) -> tuple[dict[str, Any], str]:
+    """Automatic routing: local Ollama first, then Gemini, without exposing credentials."""
+    ollama_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+    ollama_model = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+    try:
+        payload = json.dumps({
+            "model": ollama_model,
+            "stream": False,
+            "messages": [{"role": "user", "content": prompt}],
+            "options": {"temperature": 0}
+        }).encode()
+        request = urllib.request.Request(ollama_url + "/api/chat", data=payload,
+                                        headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=2.5) as response:
+            body = json.loads(response.read().decode())
+        content = body.get("message", {}).get("content", "")
+        parsed = _extract_filter_json(content)
+        if parsed is not None:
+            return parsed, "ollama"
+    except Exception:
+        pass
+
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if api_key:
+        try:
+            model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+            payload = json.dumps({
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}
+            }).encode()
+            request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(request, timeout=12) as response:
+                body = json.loads(response.read().decode())
+            content = body["candidates"][0]["content"]["parts"][0]["text"]
+            parsed = _extract_filter_json(content)
+            if parsed is not None:
+                return parsed, "gemini"
+        except Exception:
+            pass
+    return {}, "rules"
+
+
+def _extract_filter_json(content: str) -> dict[str, Any] | None:
+    try:
+        match = re.search(r"\\{.*\\}", content, re.S)
+        data = json.loads(match.group(0) if match else content)
+        allowed = {"vehicle_type", "colour", "camera_id"}
+        return {key: str(value).strip() for key, value in data.items()
+                if key in allowed and isinstance(value, (str, int, float)) and str(value).strip()}
+    except Exception:
+        return None
+
+
+@app.get("/api/ai/status")
+def ai_status() -> dict[str, Any]:
+    """Report provider availability without revealing API keys."""
+    local_ready = False
+    try:
+        request = urllib.request.Request(os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/") + "/api/tags")
+        with urllib.request.urlopen(request, timeout=1.5):
+            local_ready = True
+    except Exception:
+        pass
+    return {
+        "mode": "automatic",
+        "local_ollama_available": local_ready,
+        "gemini_configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
+        "preferred_provider": "ollama" if local_ready else ("gemini" if os.getenv("GEMINI_API_KEY", "").strip() else "rules")
+    }
+
+
+@app.post("/api/search/natural")
+async def natural_language_search(request: Request) -> dict[str, Any]:
+    """Translate plain-English vehicle requests into safe indexed filters."""
+    try:
+        body = await request.json()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Send a JSON search request.") from exc
+    question = str(body.get("query", "")).strip()[:500]
+    if not question:
+        raise HTTPException(status_code=422, detail="Enter a vehicle description to search.")
+    prompt = (
+        "Convert this campus vehicle-sighting request into JSON database filters. "
+        "Return ONLY JSON with optional string keys vehicle_type (car, motorcycle, bus, truck), "
+        "colour (white, silver / gray, black, red, orange, yellow, green, blue, purple), "
+        "camera_id (a camera/zone explicitly mentioned). Never invent a filter. "
+        "Ignore times, dates and unsupported visual details rather than guessing. "
+        "Use synonyms: SUV/sedan/car=car; bike/scooter=motorcycle; grey/silver=silver / gray. "
+        f"Request: {question!r}"
+    )
+    ai_filters, provider = _ask_vehicle_ai(prompt)
+    filters = ai_filters or _rule_based_vehicle_query(question)
+    clauses: list[str] = []
+    values: list[Any] = []
+    for column in ("vehicle_type", "colour", "camera_id"):
+        value = filters.get(column)
+        if value:
+            clauses.append(f"lower({column}) LIKE ?")
+            values.append(f"%{value.lower()}%")
+    sql = "SELECT * FROM vehicle_tracks"
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    sql += " ORDER BY created_at DESC, first_seconds ASC LIMIT 100"
+    with db_connect() as connection:
+        rows = connection.execute(sql, values).fetchall()
+    return {
+        "query": question,
+        "provider": provider,
+        "filters": filters,
+        "count": len(rows),
+        "tracks": [serialize_track(row) for row in rows],
+        "note": "Search matches recorded sightings only; unsupported time or appearance details are not guessed."
+    }
+
