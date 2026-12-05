@@ -357,12 +357,13 @@ def analyze_live_frame(session_id: str, frame: UploadFile = File(...)) -> dict[s
                         record["confidence_sum"] += float(confidence)
                         crop = image[y1:y2, x1:x2]
                         area = max(0, x2 - x1) * max(0, y2 - y1)
+                        # Sample every observed frame for temporal colour consensus.
+                        update_track_colour(record, crop)
                         if area > record["best_area"]:
                             encoded_crop = encode_crop(crop)
                             if encoded_crop:
                                 record["best_area"] = area
                                 record["best_crop"] = encoded_crop
-                                update_track_colour(record, crop)
                         current["colour"] = record["colour"]
                     detections.append(current)
 
@@ -527,6 +528,7 @@ def analyze_video(
                             {
                                 "vehicle_type": label,
                                 "colour": "unknown",
+                                "colour_votes": [],
                                 "first_seconds": relative_seconds,
                                 "last_seconds": relative_seconds,
                                 "frames_seen": 0,
@@ -540,12 +542,13 @@ def analyze_video(
                         record["confidence_sum"] += float(confidence)
                         vehicle_crop = frame[y1:y2, x1:x2]
                         area = max(0, x2 - x1) * max(0, y2 - y1)
+                        # Update colour from every tracked frame; keep the best crop separately.
+                        update_track_colour(record, vehicle_crop)
                         if area > record["best_area"]:
                             encoded_crop = encode_crop(vehicle_crop)
                             if encoded_crop:
                                 record["best_area"] = area
                                 record["best_crop"] = encoded_crop
-                                update_track_colour(record, vehicle_crop)
                     id_text = f" #{int(track_id)}" if track_id is not None else ""
                     display = f"{label}{id_text} {float(confidence):.2f}"
                     cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
@@ -765,8 +768,15 @@ def _extract_filter_json(content: str) -> dict[str, Any] | None:
         match = re.search(r"\{.*\}", content, re.S)
         data = json.loads(match.group(0) if match else content)
         allowed = {"vehicle_type", "colour", "camera_id"}
-        return {key: str(value).strip() for key, value in data.items()
-                if key in allowed and isinstance(value, (str, int, float)) and str(value).strip()}
+        result = {key: str(value).strip() for key, value in data.items()
+                  if key in allowed and isinstance(value, (str, int, float)) and str(value).strip()}
+        if "vehicle_type" in result and result["vehicle_type"].lower() not in {"car", "motorcycle", "bus", "truck"}:
+            result.pop("vehicle_type")
+        if "colour" in result and result["colour"].lower() not in {"white", "silver / gray", "black", "red", "orange", "yellow", "green", "blue", "purple", "unknown"}:
+            result.pop("colour")
+        if "camera_id" in result:
+            result["camera_id"] = result["camera_id"][:80]
+        return result
     except Exception:
         return None
 
@@ -796,6 +806,8 @@ async def natural_language_search(request: Request) -> dict[str, Any]:
         body = await request.json()
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Send a JSON search request.") from exc
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Search body must be a JSON object.")
     question = str(body.get("query", "")).strip()[:500]
     if not question:
         raise HTTPException(status_code=422, detail="Enter a vehicle description to search.")
