@@ -74,10 +74,6 @@ function rememberConnection() {
   writeStore('vehicleTraceApiKeys', JSON.stringify(savedKeys));
 }
 
-function restoreKey() {
-  try { apiKeyInput.value = savedKeys[normalizeBase(apiUrlInput.value)] || ''; } catch { apiKeyInput.value = ''; }
-}
-
 // API address is a per-device setting. Localhost enables Ollama on this computer.
 apiUrlInput.value = currentApiBase;
 apiUrlInput.readOnly = false;
@@ -704,21 +700,14 @@ async function connectionChanged(message) {
   await checkApi();
 }
 
-// API address is fixed in config.js; only the optional API key can change.
-
-apiKeyInput.addEventListener('change', () => {
-  rememberConnection();
-  apiOnline = false;
-  void checkApi();
-});
-
+// API address and key changes are handled above.
 document.querySelector('#copyLinkBtn').addEventListener('click', async () => {
   let link;
   try {
     const params = new URLSearchParams();
     const key = apiKeyInput.value.trim();
     if (key) params.set('key', key);
-    link = `${location.origin}${location.pathname}${key ? '#' + params : ''}`;
+    if (apiUrlInput.value.trim() !== DEFAULT_API_BASE) params.set('api', getApiBase());\n    link = `${location.origin}${location.pathname}${params.toString() ? '#' + params : ''}`;
   } catch (error) {
     setApiStatus(false, 'Invalid API address', error.message);
     return;
@@ -737,7 +726,7 @@ document.querySelector('#forgetKeyBtn').addEventListener('click', () => {
   void connectionChanged('API key removed from this device.');
 });
 
-// API endpoint cannot be overridden by URL fragments or stale local storage.
+// Optional private device settings can be shared only through the private copy link.
 
 checkApi();
 window.addEventListener('online', () => { void checkApi(); });
