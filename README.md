@@ -35,11 +35,7 @@ search box. The API converts supported details into parameterized SQLite filters
 only stored sightings; it does not invent camera observations. Unsupported time/appearance
 details are deliberately not guessed.
 
-AI provider selection is automatic: the API tries the local Ollama endpoint first
-(`OLLAMA_BASE_URL` or the legacy `OLLAMA_URL`, default `http://127.0.0.1:11434`, model `qwen2.5:3b`), then uses
-Gemini when `GEMINI_API_KEY` is configured and the internet is available, then falls back
-to a small built-in parser. On Render, Ollama is normally unavailable, so configure
-`GEMINI_API_KEY` in the Render service environment. Never commit API keys.
+Search uses local Ollama only (`OLLAMA_BASE_URL` or legacy `OLLAMA_URL`, default `http://127.0.0.1:11434`, model `qwen2.5:3b`). If Ollama is unavailable, a small built-in parser handles common colours, vehicle types, and zones. Search text is never sent to Gemini or another hosted AI. The API process must run on the same computer as Ollama for local inference.
 
 ### Local offline setup (Windows 11)
 
@@ -55,8 +51,7 @@ to a small built-in parser. On Render, Ollama is normally unavailable, so config
 
 ### Online setup
 
-Add `GEMINI_API_KEY` and optionally `GEMINI_MODEL=gemini-2.5-flash` to the Render
-service environment. Keep `API_ACCESS_TOKEN` private. Pushes to main trigger the existing
+The Render API cannot reach Ollama running on your computer. Use the local API workflow for Ollama powered search. Keep `API_ACCESS_TOKEN` private. Pushes to main trigger the existing
 GitHub Pages workflow; Render auto-deploys if its existing service is connected to this repo.
 
 ### Colour estimate
