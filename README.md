@@ -12,13 +12,13 @@ Choose **VehicleTrace AI** from the workspace page to open vehicle tracking, or 
 
 ## VehicleTrace API
 
-The website is static; video analysis and live tracking use the separate Python API configured in `site/vehicletrace/config.js`. That file contains only the public HTTPS API address. Keep the API token private and never add it to the website code or this repository.
+The website is static; video analysis, live tracking and search use the separate Python API. Set its address in the VehicleTrace connection row on each device. The default comes from `site/vehicletrace/config.js`. Keep the API token private and never add it to website code or this repository.
 
 The API uses YOLO, OpenCV and ByteTrack for vehicle detection, video annotation, live camera sessions and sighting search. Uploading a video sends it to the configured API host for processing. Detection results are estimates: the score is not verified accuracy, colour is approximate, and IDs apply within one clip or live session only.
 
 The API requires `API_ACCESS_TOKEN` in its host's private environment settings. This repository's `render.yaml` uses a generated token. The Render Free plan can sleep while idle, and its local database may not persist across restarts. Review current hosting limits before using it for real operations.
 
-For a new Render service, deploy from the repository root. The included `CORS_ORIGINS` already permits GitHub Pages (`https://nishanth6609.github.io`) and the older Netlify PoC origin. Keep the token out of GitHub and enter it in VehicleTrace on each device.
+For a new Render service, deploy from the repository root. The included `CORS_ORIGINS` permits GitHub Pages (`https://nishanth6609.github.io`) and the older Netlify origin. Keep the token out of GitHub and enter it in VehicleTrace on each device. For local development, serve the site over localhost, set the API address to `http://127.0.0.1:8010`, and use the local Ollama endpoint in `.env`. HTTPS hosted pages cannot access a plain HTTP localhost API reliably; use the locally served site for local camera/Ollama workflows.
 
 ## Run for development
 
