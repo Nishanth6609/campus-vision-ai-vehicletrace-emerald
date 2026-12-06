@@ -35,7 +35,7 @@ search box. The API converts supported details into parameterized SQLite filters
 only stored sightings; it does not invent camera observations. Unsupported time/appearance
 details are deliberately not guessed.
 
-Search uses local Ollama only (`OLLAMA_BASE_URL` or legacy `OLLAMA_URL`, default `http://127.0.0.1:11434`, model `qwen2.5:3b`). If Ollama is unavailable, a small built-in parser handles common colours, vehicle types, and zones. Search text is never sent to Gemini or another hosted AI. The API process must run on the same computer as Ollama for local inference.
+Search uses local Ollama only (`OLLAMA_BASE_URL` or legacy `OLLAMA_URL`, default `http://127.0.0.1:11434`, model `qwen2.5:3b`). If Ollama is unavailable, a small built-in parser handles common colours, vehicle types, and zones. Search text stays on the API host and is never sent to a hosted AI. The API process must run on the same computer as Ollama for local inference.
 
 ### Local offline setup (Windows 11)
 
