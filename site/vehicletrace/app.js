@@ -52,11 +52,25 @@ function normalizeBase(value) {
   return parsed.toString().replace(/\/+$/, '');
 }
 
-const FIXED_API_BASE = normalizeBase(window.VEHICLETRACE_CONFIG?.apiUrl || 'https://campus-vision-vehicletrace-emerald-api.onrender.com');
+const DEFAULT_API_BASE = normalizeBase(window.VEHICLETRACE_CONFIG?.apiUrl || 'https://campus-vision-vehicletrace-emerald-api.onrender.com');
+let currentApiBase = DEFAULT_API_BASE;
+try { currentApiBase = normalizeBase(readStore('vehicleTraceApiBase') || DEFAULT_API_BASE); } catch { currentApiBase = DEFAULT_API_BASE; }
+
+function addressForDevice() {
+  const candidate = normalizeBase(apiUrlInput.value || currentApiBase);
+  const parsed = new URL(candidate);
+  if (parsed.protocol === 'http:' && !LOCAL_HOSTS.includes(parsed.hostname)) {
+    throw new Error('Use HTTPS for remote APIs. Plain HTTP is allowed only for localhost.');
+  }
+  return candidate;
+}
 
 function rememberConnection() {
   const key = apiKeyInput.value.trim();
-  if (key) savedKeys[FIXED_API_BASE] = key; else delete savedKeys[FIXED_API_BASE];
+  const base = addressForDevice();
+  currentApiBase = base;
+  writeStore('vehicleTraceApiBase', base);
+  if (key) savedKeys[base] = key; else delete savedKeys[base];
   writeStore('vehicleTraceApiKeys', JSON.stringify(savedKeys));
 }
 
@@ -64,16 +78,30 @@ function restoreKey() {
   try { apiKeyInput.value = savedKeys[normalizeBase(apiUrlInput.value)] || ''; } catch { apiKeyInput.value = ''; }
 }
 
-// The hosted API is deliberately fixed: old browser storage or shared setup links
-// must never redirect camera traffic to localhost or a stale Render service.
-apiUrlInput.value = FIXED_API_BASE;
-apiUrlInput.readOnly = true;
-apiUrlInput.setAttribute('aria-readonly', 'true');
-apiKeyInput.value = savedKeys[FIXED_API_BASE] || '';
+// API address is a per-device setting. Localhost enables Ollama on this computer.
+apiUrlInput.value = currentApiBase;
+apiUrlInput.readOnly = false;
+apiUrlInput.removeAttribute('aria-readonly');
+apiKeyInput.value = savedKeys[currentApiBase] || '';
 
 function getApiBase() {
-  return FIXED_API_BASE;
+  return addressForDevice();
 }
+
+function restoreKey() {
+  try { apiKeyInput.value = savedKeys[addressForDevice()] || ''; } catch { apiKeyInput.value = ''; }
+}
+
+apiUrlInput.addEventListener('change', () => {
+  try {
+    currentApiBase = addressForDevice();
+    writeStore('vehicleTraceApiBase', currentApiBase);
+    restoreKey();
+    void connectionChanged('API address changed for this device.');
+  } catch (error) {
+    setApiStatus(false, 'Invalid API address', error.message);
+  }
+});
 
 function setApiStatus(online, headline, detail) {
   apiLed.classList.toggle('online', online);
@@ -171,6 +199,7 @@ async function runCheck(isCurrent) {
     rememberConnection();
     const modelState = health.model_loaded ? 'YOLO model loaded.' : 'YOLO weights load on first analysis.';
     setApiStatus(true, 'VehicleTrace API connected', `${health.model || 'YOLO'} · ByteTrack · live tracking, video analysis, and vehicle search ready · ${modelState}`);
+    void refreshAiStatus(base);
     scheduleCheck(HEARTBEAT_MS);
     return true;
   } catch (error) {
@@ -197,6 +226,18 @@ async function runCheck(isCurrent) {
 }
 
 checkApiButton.addEventListener('click', () => { void checkApi(); });
+apiKeyInput.addEventListener('change', () => { rememberConnection(); apiOnline = false; void checkApi(); });
+
+async function refreshAiStatus(base = getApiBase()) {
+  try {
+    const response = await apiFetch(`${base}/api/ai/status`, { cache: 'no-store' });
+    if (!response.ok) return;
+    const status = await response.json();
+    const provider = status.preferred_provider || 'rules';
+    const label = provider === 'ollama' ? 'Local Ollama is ready.' : provider === 'gemini' ? 'Gemini is configured; Ollama is unavailable.' : 'Built-in search rules are active; start Ollama for local AI search.';
+    apiHint.textContent = `${apiHint.textContent} Search: ${label}`;
+  } catch { /* Provider status does not block tracking or search. */ }
+}
 
 function setStatus(element, message, state = '') {
   element.textContent = message;
@@ -579,7 +620,7 @@ document.querySelector('#clipForm').addEventListener('submit', async event => {
     body.append('clip_start_time', document.querySelector('#clipStartTime').value);
     body.append('confidence_threshold', document.querySelector('#clipConfidence').value);
     setStatus(clipStatus, `Uploading ${file.name} to the cloud API. After upload, YOLO will analyze each decoded frame and ByteTrack will assign within-clip IDs.`, 'loading');
-    clipProgressLabel.textContent = 'Uploading video to the cloud API…';
+    clipProgressLabel.textContent = 'Uploading video to the configured API…';
     const result = await uploadClip(base, body, (loaded, total) => {
       const percent = Math.min(100, Math.round((loaded / total) * 100));
       clipProgress.value = percent;
@@ -645,7 +686,7 @@ document.querySelector('#searchForm').addEventListener('submit', async event => 
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.detail || `Search returned ${response.status}.`);
     renderTrackCards(document.querySelector('#searchResults'), data.tracks, 'No sightings match this description. Analyze a clip or start live tracking first, then try a simpler description.');
-    const provider = data.provider ? ` · interpreted by ${data.provider === 'rules' ? 'built-in fallback' : data.provider}` : '';
+    const provider = data.provider ? ` · interpreted by ${data.provider === 'rules' ? 'built-in fallback' : data.provider === 'ollama' ? 'local Ollama' : data.provider}` : '';
     const applied = data.filters && Object.keys(data.filters).length ? ` · filters: ${Object.entries(data.filters).map(([k,v]) => `${k}: ${v}`).join(', ')}` : '';
     const resultMessage = data.count
       ? `${data.count} matching sighting${data.count === 1 ? '' : 's'} found${provider}${applied}. Review the timestamps, cameras and evidence crops.`
