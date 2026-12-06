@@ -669,7 +669,7 @@ def _rule_based_vehicle_query(text: str) -> dict[str, Any]:
 
 
 def _ask_vehicle_ai(prompt: str) -> tuple[dict[str, Any], str]:
-    """Automatic routing: local Ollama first, then Gemini, without exposing credentials."""
+    """Use local Ollama for query parsing; fall back to deterministic local rules."""
     ollama_url = os.getenv("OLLAMA_BASE_URL", os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")).rstrip("/")
     ollama_model = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
     try:
@@ -690,27 +690,7 @@ def _ask_vehicle_ai(prompt: str) -> tuple[dict[str, Any], str]:
     except Exception:
         pass
 
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if api_key:
-        try:
-            model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
-            payload = json.dumps({
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}
-            }).encode()
-            request = urllib.request.Request(
-                url, data=payload,
-                headers={"Content-Type": "application/json", "x-goog-api-key": api_key}
-            )
-            with urllib.request.urlopen(request, timeout=12) as response:
-                body = json.loads(response.read().decode())
-            content = body["candidates"][0]["content"]["parts"][0]["text"]
-            parsed = _extract_filter_json(content)
-            if parsed is not None:
-                return parsed, "gemini"
-        except Exception:
-            pass
+    # Search stays local: never send vehicle descriptions to a hosted AI provider.
     return {}, "rules"
 
 
@@ -745,8 +725,8 @@ def ai_status() -> dict[str, Any]:
     return {
         "mode": "automatic",
         "local_ollama_available": local_ready,
-        "gemini_configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
-        "preferred_provider": "ollama" if local_ready else ("gemini" if os.getenv("GEMINI_API_KEY", "").strip() else "rules")
+        "gemini_configured": False,
+        "preferred_provider": "ollama" if local_ready else "rules"
     }
 
 
