@@ -24,8 +24,8 @@
     </section>
 
     <section class="connection-row" aria-live="polite">
-      <div><span id="apiLed" class="led"></span><div><b id="apiState">Inference API not connected</b><small id="apiHint">Using the fixed Campus Vision cloud API address.</small></div></div>
-      <label class="api-url">Cloud API address<input id="apiUrl" type="url" value="https://campus-vision-vehicletrace-emerald-api.onrender.com" autocomplete="url" readonly aria-readonly="true"><small class="api-help">This address is fixed for every device. It cannot be changed by browser storage or setup links.</small></label>
+      <div><span id="apiLed" class="led"></span><div><b id="apiState">Inference API not connected</b><small id="apiHint">Choose the hosted API or a local API at http://127.0.0.1:8010.</small></div></div>
+      <label class="api-url">API address<input id="apiUrl" type="url" value="https://campus-vision-vehicletrace-emerald-api.onrender.com" autocomplete="url" placeholder="https://your-api.example.com" aria-describedby="apiAddressHelp"><small id="apiAddressHelp" class="api-help">Use HTTPS for hosted APIs. For local Ollama, serve this page locally and use http://127.0.0.1:8010.</small></label>
       <label class="api-url">API key <span class="optional">only if configured on the API</span><input id="apiKey" type="password" placeholder="Paste the API_ACCESS_TOKEN" autocomplete="current-password"><small class="api-help">Saved on this device after it connects. Do not save it on a shared computer.</small></label>
       <button id="checkApiBtn" class="button button-dark" type="button">Check API</button>
       <button id="copyLinkBtn" class="button button-light" type="button">Copy device link</button>
@@ -76,7 +76,7 @@
 
     <section class="panel search-panel" aria-labelledby="searchTitle">
       <div class="panel-head"><div><p class="panel-kicker">SIGHTING INDEX · SQLITE</p><h2 id="searchTitle">Search vehicles</h2></div><span class="pill">EVIDENCE INCLUDED</span></div>
-      <p class="panel-copy">Describe a vehicle in ordinary English, or use the filters below. Automatic AI uses local Ollama first, then Gemini online; a built-in parser is available as a fallback.</p>
+      <p class="panel-copy">Describe a vehicle in ordinary English, or use the filters below. Automatic AI uses local Ollama first, then Gemini online; a built-in parser is available as a fallback. Check API status above to see which search provider is ready.</p>
       <form id="searchForm" class="search-form">
         <label class="natural-search-field">Describe the vehicle in human English<input id="naturalSearch" type="text" maxlength="500" placeholder="e.g. Find a dark blue SUV near the north gate" /></label>
         <label>Vehicle type<select id="searchType"><option value="">Any type</option><option value="car">Car</option><option value="motorcycle">Motorcycle</option><option value="bus">Bus</option><option value="truck">Truck</option></select></label>
@@ -96,7 +96,7 @@
       <article class="method-card"><span>04</span><b>Evidence index</b><p>Saves time, camera, class, colour estimate, and vehicle crop.</p></article>
     </section>
 
-    <footer class="disclosure"><b>PoC limits:</b> colour is approximate; detection can miss or misclassify vehicles. License plates are not read. IDs reset between clips and live sessions. Cross-camera re-identification and natural-language search are future work. The Netlify site serves this interface; Python inference runs separately on the API host.</footer>
+    <footer class="disclosure"><b>PoC limits:</b> colour is approximate; detection can miss or misclassify vehicles. License plates are not read. IDs reset between clips and live sessions. Natural-language search filters saved sightings; it does not verify identity. Python inference runs separately on the configured API host.</footer>
   </main>
   <script src="config.js?v=20261205-fixed-api" defer></script>
   <script src="app.js?v=20261205-bbox-overlay" defer></script>
